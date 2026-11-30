@@ -12,7 +12,9 @@ so the two stay in step while both are published.
 Only documentation content crosses over: pages (``.rst``, ``.md``, ``.ipynb``)
 and their images. Never the theme, templates, styles, ``conf.py``, redirects,
 release notes or ``user_guide/config.rst``, and never a page the voxel51 docs
-removed or rewrote on purpose (the ``STATUS`` table in ``rework_report.py``).
+removed, rewrote or wrote themselves (the ``STATUS`` table in
+``rework_report.py``). An image the voxel51 docs already have is only replaced
+when it is untouched since the base; otherwise it is reported.
 
 Each changed page goes through the same converters that made the voxel51
 copy (``rework.py``, ``rename.py``) and is then three-way merged into the
@@ -35,7 +37,7 @@ IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 DENY_PREFIXES = ("_static/", "_templates/", "assets/", "_extra/")
 DENY_FILES = {"conf.py", "redirects", "redirects.py", "user_guide/config.rst"}
 DENY_NAME_PREFIXES = ("release-notes",)
-DENY_STATUSES = {"removed", "rewritten"}
+DENY_STATUSES = {"removed", "rewritten", "new"}
 
 
 def load_status(docs):
@@ -72,8 +74,15 @@ def git(upstream, *args, check=True):
 
 
 def blob(upstream, rev, rel):
+    """A file's bytes at a revision. Every file asked for was listed by the
+    diff, so a failed read is an error, never a missing file."""
     r = git(upstream, "show", f"{rev}:docs/source/{rel}", check=False)
-    return r.stdout if r.returncode == 0 else None
+    if r.returncode:
+        raise RuntimeError(
+            f"git show {rev}:docs/source/{rel} failed: "
+            f"{r.stderr.decode(errors='replace').strip()[-200:]}"
+        )
+    return r.stdout
 
 
 def changed_files(upstream, base, head):
@@ -81,23 +90,40 @@ def changed_files(upstream, base, head):
         upstream,
         "diff",
         "--name-status",
+        "-z",
         "--no-renames",
         base,
         head,
         "--",
         "docs/source",
-    ).stdout.decode()
-    changes = []
-    for line in out.splitlines():
-        state, path = line.split("\t", 1)
-        changes.append((state[0], path[len("docs/source/") :]))
-    return changes
+    ).stdout.decode("utf-8", "surrogateescape")
+    fields = out.split("\0")
+    return [
+        (fields[i][0], fields[i + 1][len("docs/source/") :])
+        for i in range(0, len(fields) - 1, 2)
+    ]
 
 
 def convert(pages, docs):
-    """Run the voxel51 converters over {rel: text} and return {rel: text}."""
+    """Run the voxel51 converters over {rel: text}.
+
+    Returns ({rel: converted text}, {rel: why it could not be converted}), so
+    one bad page does not stop the rest."""
     if not pages:
-        return {}
+        return {}, {}
+    try:
+        return _convert(pages, docs), {}
+    except RuntimeError:
+        done, failed = {}, {}
+        for rel, text in pages.items():
+            try:
+                done.update(_convert({rel: text}, docs))
+            except RuntimeError as e:
+                failed[rel] = str(e)[:200]
+        return done, failed
+
+
+def _convert(pages, docs):
     root = tempfile.mkdtemp(prefix="docs_sync_")
     try:
         tools = os.path.join(root, "_tools")
@@ -124,7 +150,10 @@ def convert(pages, docs):
             ):
                 r = subprocess.run(cmd + chunk, capture_output=True, text=True)
                 if r.returncode:
-                    raise RuntimeError(f"{cmd[1]} failed: {r.stderr[-300:]}")
+                    last = (r.stderr.strip().splitlines() or [""])[-1]
+                    raise RuntimeError(
+                        f"{os.path.basename(cmd[1])} failed: {last[:160]}"
+                    )
         return {
             rel: open(os.path.join(root, rel), encoding="utf-8").read()
             for rel in pages
@@ -151,12 +180,20 @@ def merge(ours, base, theirs):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def inside(docs, path):
-    return os.path.realpath(path).startswith(os.path.realpath(docs) + os.sep)
+def require_inside(docs, path):
+    if not os.path.realpath(path).startswith(os.path.realpath(docs) + os.sep):
+        raise RuntimeError(
+            f"refusing to touch a path outside the docs: {path}"
+        )
 
 
 def read(path):
     with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def read_bytes(path):
+    with open(path, "rb") as f:
         return f.read()
 
 
@@ -181,20 +218,34 @@ def plan(upstream, base, head, docs):
         else:
             text_changes.append((state, rel))
 
+    failed = {}
     base_pages, head_pages = {}, {}
     for state, rel in text_changes:
-        if state != "A":
-            raw = blob(upstream, base, rel)
-            if raw is not None:
-                base_pages[rel] = raw.decode("utf-8")
-        if state != "D":
-            raw = blob(upstream, head, rel)
-            if raw is not None:
-                head_pages[rel] = raw.decode("utf-8")
-    base_conv, head_conv = convert(base_pages, docs), convert(head_pages, docs)
+        for rev, needed, pages in (
+            (base, state != "A", base_pages),
+            (head, state != "D", head_pages),
+        ):
+            if not needed:
+                continue
+            try:
+                pages[rel] = blob(upstream, rev, rel).decode("utf-8")
+            except UnicodeDecodeError:
+                failed[rel] = "not valid UTF-8 text"
+    base_conv, bad = convert(base_pages, docs)
+    failed.update(bad)
+    head_conv, bad = convert(head_pages, docs)
+    failed.update(bad)
 
     writes = {}
     for state, rel in text_changes:
+        if rel in failed:
+            result["conflicts"].append(
+                {
+                    "path": rel,
+                    "reason": f"could not be processed: {failed[rel]}",
+                }
+            )
+            continue
         ours_path = os.path.join(docs, rel)
         exists = os.path.exists(ours_path)
         if state == "A":
@@ -260,32 +311,43 @@ def plan(upstream, base, head, docs):
             continue
         data = blob(upstream, head, rel)
         target = os.path.join(docs, rel)
-        if data is not None and not (
-            os.path.exists(target) and open(target, "rb").read() == data
-        ):
+        if not os.path.exists(target):
             image_writes[rel] = data
             result["images"].append(rel)
+            continue
+        current = read_bytes(target)
+        if current == data:
+            continue
+        untouched = state == "M" and current == blob(upstream, base, rel)
+        if untouched:
+            image_writes[rel] = data
+            result["images"].append(rel)
+        else:
+            result["conflicts"].append(
+                {
+                    "path": rel,
+                    "reason": "the voxel51 docs already have a different image here",
+                }
+            )
     return result, writes, image_writes
 
 
 def apply(docs, result, writes, image_writes):
     for rel, text in writes.items():
         path = os.path.join(docs, rel)
-        assert inside(docs, path), f"refusing to write outside the docs: {rel}"
+        require_inside(docs, path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
     for rel, data in image_writes.items():
         path = os.path.join(docs, rel)
-        assert inside(docs, path), f"refusing to write outside the docs: {rel}"
+        require_inside(docs, path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(data)
     for rel in result["deleted"]:
         path = os.path.join(docs, rel)
-        assert inside(
-            docs, path
-        ), f"refusing to delete outside the docs: {rel}"
+        require_inside(docs, path)
         os.remove(path)
 
     touched = [r for r in writes if r.endswith((".rst", ".ipynb"))]
