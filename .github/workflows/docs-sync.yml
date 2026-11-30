@@ -115,9 +115,13 @@ jobs:
           git config user.name "voxel51-bot"
           git config user.email "voxel51-bot@users.noreply.github.com"
 
-          # Never overwrite a sync branch that people have pushed to.
-          if git rev-parse --verify -q "origin/$branch" > /dev/null; then
-            people=$(git log "origin/$branch" --not origin/main --format='%an' | grep -vx 'voxel51-bot' || true)
+          # Never overwrite a sync branch that people have pushed to. Author and
+          # committer are both checked, since an amended bot commit keeps the
+          # bot as author. The lease on checked_sha, at the push, keeps this
+          # true if someone pushes while the sync runs.
+          checked_sha=$(git rev-parse --verify -q "origin/$branch" || true)
+          if [ -n "$checked_sha" ]; then
+            people=$(git log "origin/$branch" --not origin/main --format='%an%n%cn' | grep -vx 'voxel51-bot' || true)
             if [ -n "$people" ]; then
               comment_once "docs-sync:branch-edited" "docs-sync: not updating \`$branch\` in $sdk_repo, because people have pushed to it. Port this change there by hand, or delete the branch and run this workflow again."
               exit 0
@@ -125,7 +129,7 @@ jobs:
           fi
           git checkout -B "$branch" origin/main
 
-          python "$GITHUB_WORKSPACE/docs/scripts/docs_sync.py" \
+          python3 "$GITHUB_WORKSPACE/docs/scripts/docs_sync.py" \
             --upstream "$GITHUB_WORKSPACE" \
             --base "$parent" \
             --head "$sha" \
@@ -144,7 +148,7 @@ jobs:
           fi
 
           git add -A docs
-          outside=$(git diff --cached --name-only | grep -v '^docs/' || true)
+          outside=$(git diff --cached --name-only -z | grep -zv '^docs/' | tr '\0' '\n' || true)
           if [ -n "$outside" ]; then
             echo "::error::refusing to commit files outside docs/:"; echo "$outside"; exit 1
           fi
@@ -152,7 +156,7 @@ jobs:
             printf 'docs: sync fiftyone#%s\n\n%s\n\n%s\n' "$PR_NUMBER" "$title" "$url"
           } > "$RUNNER_TEMP/message.txt"
           git commit --allow-empty --quiet -F "$RUNNER_TEMP/message.txt"
-          git push --force origin "HEAD:refs/heads/$branch"
+          git push --force-with-lease="refs/heads/$branch:$checked_sha" origin "HEAD:refs/heads/$branch"
 
           {
             printf 'Mirrors %s by @%s.\n\n' "$url" "$author"
@@ -172,5 +176,7 @@ jobs:
           fi
           if [ "$has_conflicts" = "true" ]; then
             sdk pr edit "$pr_url" --add-label needs-manual-port
+          else
+            sdk pr edit "$pr_url" --remove-label needs-manual-port > /dev/null 2>&1 || true
           fi
           comment_once "docs-sync:opened $pr_url" "docs-sync: opened $pr_url for the Voxel51 docs."
