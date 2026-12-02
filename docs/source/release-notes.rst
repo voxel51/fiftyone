@@ -3,6 +3,63 @@ FiftyOne Release Notes
 
 .. default-role:: code
 
+.. _fiftyone-enterprise-2-27-1:
+
+Voxel51 2.27.1
+--------------
+*Released December 1, 2026*
+
+- **Security fixes** in the Enterprise images:
+
+  - CAS: upgraded nodemailer to 10.1.4, axios to 1.20.0, qs to 6.16.1,
+    and source-map-js
+
+- **Adjustable label sizes**: set the line width, box width, and point
+  size of 2D labels from a tile's settings. Your choice is remembered
+- **Video playback setting per dataset**: choose how the sample page plays
+  a dataset's videos with `dataset.app_config.video_decode_strategy`
+  (`"auto"`, `"extract"`, `"fetch"`, or `"html"`). When a video's storage
+  doesn't allow cross-origin reads, the App now tells you that it fell
+  back to standard playback
+
+App
+^^^
+
+- Hovering or selecting a label lights the labels on other group slices
+  that share its `fo.Instance` again, in both directions between 2D and 3D
+- Tagging the labels of selected samples in the grid tags only the labels
+  that the current filters and visible fields show
+- The Inspect panel shows every field in sidebar order. Sort fields
+  alphabetically, or drag them into your own order
+- String fields with only a few values list them in the grid sidebar
+  again, so you can pick one with a single click, and their counts follow
+  the active filters
+- Drawing a new mask with the pen shows its points and lines as you draw
+- Opening a workflow task link no longer loads every plugin and can no
+  longer run the App out of memory on deployments with many plugins
+
+Annotation
+^^^^^^^^^^
+
+- My work lists work available to pick up in its own section, below
+  Assigned to me or Completed
+- Batches created from a template keep the template's manual or automatic
+  assignment
+
+Core
+^^^^
+
+- The SDK connects to MongoDB deployments whose version string has a
+  vendor suffix, such as `7.0.12-ent`
+
+Administration
+^^^^^^^^^^^^^^
+
+- Fixed connection leaks that made the App and API servers run out of
+  sockets over time, most visibly with media on Azure or GCS
+- Managed deployments no longer offer the IAM role option for AWS cloud
+  credentials
+
 .. _fiftyone-enterprise-2-27-0:
 
 Voxel51 2.27.0
