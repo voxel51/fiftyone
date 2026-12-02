@@ -1,0 +1,182 @@
+name: Sync Docs to Voxel51 Docs
+
+# Opens a draft PR in voxel51/voxel51-sdk (the new Voxel51 docs) with the docs
+# changes of a merged main PR, while both docs sites are published. Same shape
+# as cherry-pick.yml: label a main PR 'sync-sdk-docs' (before or after it
+# merges) and the PR opens when it merges, or dispatch with a PR number.
+#
+# Docs only. docs/scripts/docs_sync.py diffs docs/source only, and only syncs
+# documentation pages and their images (never styles, templates, conf.py,
+# redirects, release notes). It refuses to touch a path outside the SDK docs
+# directory, and this workflow only stages docs/ in voxel51-sdk. Nothing is
+# merged: the PR is a draft and pages that do not merge cleanly are listed in
+# its body for a person to port.
+#
+# Two tokens. Calls on voxel51-sdk use voxel51-bot (FIFTYONE_GITHUB_TOKEN) so
+# the PR it opens triggers CI. That token needs write access to voxel51-sdk;
+# if it does not have it, add a SDK_DOCS_SYNC_TOKEN secret (a PAT limited to
+# voxel51-sdk) and it is used first. Calls on this repo (reading the PR,
+# commenting on it) use the workflow's own token.
+#
+# Pull requests from forks do not get secrets. They reach main through the
+# community branch (community-prs.yml), so a labeled PR here is a same-repo
+# PR; the rare exception can use workflow_dispatch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged main PR number to sync"
+        required: true
+  pull_request:
+    types: [closed, labeled]
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: docs-sync-sdk-${{ inputs.pr_number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync-sdk-docs:
+    if: >-
+      github.repository == 'voxel51/fiftyone' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event.pull_request.merged == true &&
+          (github.event.action != 'labeled' || github.event.label.name == 'sync-sdk-docs') &&
+          contains(github.event.pull_request.labels.*.name, 'sync-sdk-docs')
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out FiftyOne
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Check out the Voxel51 docs
+        uses: actions/checkout@v7
+        with:
+          repository: voxel51/voxel51-sdk
+          path: sdk
+          fetch-depth: 0
+          token: ${{ secrets.SDK_DOCS_SYNC_TOKEN || secrets.FIFTYONE_GITHUB_TOKEN }}
+
+      - name: Sync the docs and open the PR
+        env:
+          SRC_TOKEN: ${{ github.token }}
+          SDK_TOKEN: ${{ secrets.SDK_DOCS_SYNC_TOKEN || secrets.FIFTYONE_GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::bad PR number"; exit 1; }
+
+          sdk_repo=voxel51/voxel51-sdk
+          src() { GH_TOKEN="$SRC_TOKEN" gh "$@"; }
+          sdk() { GH_TOKEN="$SDK_TOKEN" gh "$@"; }
+          field() { src pr view "$PR_NUMBER" --repo "$REPO" --json "$1" --jq "$2"; }
+
+          # Comment on the FiftyOne PR once per marker, so re-runs do not repeat.
+          comment_once() {
+            local marker="$1" body="$2" existing
+            existing=$(src api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate --jq '.[].body' || true)
+            if grep -qF "$marker" <<< "$existing"; then
+              return 0
+            fi
+            src pr comment "$PR_NUMBER" --repo "$REPO" --body "$body
+
+          <!-- $marker -->"
+          }
+
+          state=$(field state .state)
+          base=$(field baseRefName .baseRefName)
+          sha=$(field mergeCommit .mergeCommit.oid)
+          author=$(field author .author.login)
+          url=$(field url .url)
+          title=$(field title .title | tr '\n' ' ' | cut -c1-120)
+
+          if [ "$state" != "MERGED" ] || [ "$base" != "main" ]; then
+            echo "::error::PR #$PR_NUMBER must be a merged main PR (state=$state, base=$base)."
+            exit 1
+          fi
+          parent=$(git rev-parse "$sha^1")
+
+          branch="docs-sync/pr-$PR_NUMBER"
+          cd sdk
+          git config user.name "voxel51-bot"
+          git config user.email "voxel51-bot@users.noreply.github.com"
+
+          # Never overwrite a sync branch that people have pushed to. Author and
+          # committer are both checked, since an amended bot commit keeps the
+          # bot as author. The lease on checked_sha, at the push, keeps this
+          # true if someone pushes while the sync runs.
+          checked_sha=$(git rev-parse --verify -q "origin/$branch" || true)
+          if [ -n "$checked_sha" ]; then
+            people=$(git log "origin/$branch" --not origin/main --format='%an%n%cn' | grep -vx 'voxel51-bot' || true)
+            if [ -n "$people" ]; then
+              comment_once "docs-sync:branch-edited" "docs-sync: not updating \`$branch\` in $sdk_repo, because people have pushed to it. Port this change there by hand, or delete the branch and run this workflow again."
+              exit 0
+            fi
+          fi
+          git checkout -B "$branch" origin/main
+
+          python3 "$GITHUB_WORKSPACE/docs/scripts/docs_sync.py" \
+            --upstream "$GITHUB_WORKSPACE" \
+            --base "$parent" \
+            --head "$sha" \
+            --docs "$GITHUB_WORKSPACE/sdk/docs" \
+            --report-json "$RUNNER_TEMP/report.json" \
+            --markdown "$RUNNER_TEMP/body.md"
+
+          has_changes=$(jq -r '.has_changes' "$RUNNER_TEMP/report.json")
+          has_conflicts=$(jq -r '.has_conflicts' "$RUNNER_TEMP/report.json")
+
+          if [ "$has_changes" != "true" ] && [ "$has_conflicts" != "true" ]; then
+            in_step=$(jq -r '.unchanged | length' "$RUNNER_TEMP/report.json")
+            skipped=$(jq -r '.skipped | length' "$RUNNER_TEMP/report.json")
+            comment_once "docs-sync:nothing" "docs-sync: nothing to apply to the Voxel51 docs ($in_step already in step, $skipped not synced on purpose, such as release notes and design files)."
+            exit 0
+          fi
+
+          git add -A docs
+          outside=$(git diff --cached --name-only -z | grep -zv '^docs/' | tr '\0' '\n' || true)
+          if [ -n "$outside" ]; then
+            echo "::error::refusing to commit files outside docs/:"; echo "$outside"; exit 1
+          fi
+          {
+            printf 'docs: sync fiftyone#%s\n\n%s\n\n%s\n' "$PR_NUMBER" "$title" "$url"
+          } > "$RUNNER_TEMP/message.txt"
+          git commit --allow-empty --quiet -F "$RUNNER_TEMP/message.txt"
+          git push --force-with-lease="refs/heads/$branch:$checked_sha" origin "HEAD:refs/heads/$branch"
+
+          {
+            printf 'Mirrors %s by @%s.\n\n' "$url" "$author"
+            cat "$RUNNER_TEMP/body.md"
+            printf '\nOpened by docs-sync. Release notes are not synced.\n'
+          } > "$RUNNER_TEMP/pr.md"
+
+          sdk label create docs-sync --repo "$sdk_repo" --color 0E8A16 --description "Mirrored from the FiftyOne docs" > /dev/null 2>&1 || true
+          sdk label create needs-manual-port --repo "$sdk_repo" --color D93F0B --description "Part of the FiftyOne change did not apply cleanly" > /dev/null 2>&1 || true
+          num=$(sdk pr list --repo "$sdk_repo" --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$num" ]; then
+            pr_url=$(sdk pr create --repo "$sdk_repo" --draft --base main --head "$branch" \
+              --title "docs: sync fiftyone#$PR_NUMBER $title" --body-file "$RUNNER_TEMP/pr.md" --label docs-sync)
+          else
+            sdk pr edit "$num" --repo "$sdk_repo" --title "docs: sync fiftyone#$PR_NUMBER $title" --body-file "$RUNNER_TEMP/pr.md"
+            pr_url="https://github.com/$sdk_repo/pull/$num"
+          fi
+          if [ "$has_conflicts" = "true" ]; then
+            sdk pr edit "$pr_url" --add-label needs-manual-port
+          else
+            sdk pr edit "$pr_url" --remove-label needs-manual-port > /dev/null 2>&1 || true
+          fi
+          comment_once "docs-sync:opened $pr_url" "docs-sync: opened $pr_url for the Voxel51 docs."
