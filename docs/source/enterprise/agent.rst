@@ -216,6 +216,57 @@ in every conversation, at three scopes:
 
 Configure instructions from the Agent's settings panel.
 
+.. _enterprise-agent-memory:
+
+Memory
+______
+
+Instructions are text that you write. Memory is what the Agent learns on its
+own. When you state a preference, correct the Agent, or mention a fact about
+your project that is worth keeping, the Agent saves it and uses it in later
+conversations, so you do not have to repeat yourself. For example:
+
+- *"Always show confidence as percentages"*
+- *"When I say clean set, I mean samples tagged qa-passed"*
+- *"The perception team exports detections as COCO"*
+
+Memory is stored at the same three scopes as :ref:`custom instructions
+<enterprise-agent-instructions>`: organization, user, and dataset. Only admins
+can change organization memory.
+
+Each memory is a separate entry with a type (preference, correction, dataset
+fact, recipe, or note), a source, timestamps, and a status. This is what lets
+memory behave predictably:
+
+- **Latest value wins.** When a preference changes, the new entry replaces the
+  old one instead of sitting next to it.
+- **Forgotten means forgotten.** Ask the Agent to forget something and it
+  will not save the same thing again.
+- **Stale facts retire.** A fact about a field that no longer exists in the
+  dataset is no longer shown to the Agent.
+- **Your message comes first.** If a request contradicts a saved memory, the
+  Agent follows your request.
+- **Search on demand.** Only a short index is included in each conversation.
+  The Agent searches the rest when it needs it, so memory stays useful as it
+  grows.
+
+The Agent saves things you could not look up again, not things it can read
+from the dataset, such as the schema. Writes that look like secrets, personal
+data, or instructions aimed at the model are rejected.
+
+Memory is on by default. To turn it off for the whole deployment, set the
+``FIFTYONE_AGENT_MEMORY_DISABLED`` environment variable.
+
+.. code-block:: shell
+
+    export FIFTYONE_AGENT_MEMORY_DISABLED=true
+
+.. note::
+
+    Memory is not a place to store credentials or private data. Treat it like
+    custom instructions: anyone with access to a scope can influence what the
+    Agent does there.
+
 .. _enterprise-agent-knowledge:
 
 Grounding answers in the documentation
