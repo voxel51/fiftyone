@@ -30,7 +30,17 @@ contain annotations.
 .. note::
 
     The ``test`` split is only available via the
-    :ref:`TensorFlow backend <dataset-zoo-ml-backend>`.
+    :ref:`TensorFlow backend <dataset-zoo-ml-backend>`. If both PyTorch and
+    TensorFlow are installed, FiftyOne may select Torch by default. Explicitly
+    select TensorFlow before loading the test split:
+
+    .. code-block:: python
+
+        import fiftyone as fo
+        import fiftyone.zoo as foz
+
+        fo.config.default_ml_backend = "tensorflow"
+        dataset = foz.load_zoo_dataset("voc-2007", split="test")
 
 .. note::
 
