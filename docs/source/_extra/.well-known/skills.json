@@ -1,5 +1,5 @@
 {
-    "description": "Voxel51 agent skills. The canonical, machine-readable manifest of installable skills is marketplace.json in the voxel51-skills repo.",
+    "description": "Voxel51 agent plugin. The installable plugin manifest is marketplace.json in the voxel51-skills repo. Step-by-step guides for a deployment are published by the platform itself: see https://docs.voxel51.com/agents/using_agents.html.",
     "marketplace": "https://raw.githubusercontent.com/voxel51/voxel51-skills/main/.claude-plugin/marketplace.json",
     "repository": "https://github.com/voxel51/voxel51-skills",
     "documentation": "https://docs.voxel51.com/agents/index.html"

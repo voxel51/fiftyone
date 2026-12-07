@@ -172,17 +172,30 @@ ____________________
     across projects. Skills built for a specific dataset, model, or internal
     workflow are better kept in your own plugin.
 
-Skills for working with a Voxel51 deployment belong in the `voxel51/voxel51-skills
-<https://github.com/voxel51/voxel51-skills>`_ repository. Skills for building
-FiftyOne plugins belong in `voxel51/fiftyone-skills
-<https://github.com/voxel51/fiftyone-skills>`_. To add a skill:
+The `voxel51/voxel51-skills <https://github.com/voxel51/voxel51-skills>`_
+repository holds the entry points for working with a Voxel51 deployment:
+setup, choosing an interface, and the gateway, CLI and SDK references. The
+step-by-step workflow guides are published by the Voxel51 platform itself and
+are maintained by Voxel51. A published skill is declared in the Voxel51 agent
+plugin, opts in with ``mcp_enabled: true`` in its ``SKILL.md`` frontmatter, and
+is reviewed first-party content; operators it relies on are checked against
+what the gateway serves. See :ref:`Platform Skills
+<using-agents-platform-skills>`.
+
+To add a skill for building FiftyOne plugins, contribute to `voxel51/fiftyone-skills
+<https://github.com/voxel51/fiftyone-skills>`_:
 
 1. **Fork** the repository
-2. **Copy** an existing skill folder as a starting point (e.g., ``skills/voxel51-data-quality/``)
-3. **Update** ``SKILL.md`` with your workflow, and set ``metadata.interface``
-4. **Run** the repository checks described in ``CONTRIBUTING.md``
+2. **Copy** an existing skill folder as a starting point (e.g., ``skills/fiftyone-develop-plugin/``)
+3. **Update** ``SKILL.md`` with your workflow
+4. **Add** the skill to ``.claude-plugin/marketplace.json``, then **run** the checks described in ``CONTRIBUTING.md``
 5. **Test** it with your AI assistant
 6. **Submit** a Pull Request
+
+To change the entry-point skills for working with a Voxel51 deployment, follow
+the `voxel51-skills contribution guide
+<https://github.com/voxel51/voxel51-skills/blob/main/CONTRIBUTING.md>`_. Its
+manifests are generated, so they are not edited by hand.
 
 .. _developing-skills-resources:
 

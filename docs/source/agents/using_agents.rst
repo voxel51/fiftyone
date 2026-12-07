@@ -355,11 +355,59 @@ parts of the same problem: MCP exposes what your deployment can do, while a
 skill like ``voxel51-operators`` teaches the agent how and when to do it, so
 you get a repeatable workflow instead of a list of raw tool calls.
 
-**The Voxel51 skills** don't stop at connecting the agent. Once you're
-connected, other skills teach it to complete specific tasks end to end:
-check data quality, evaluate models, import and export data, search by
-embedding, and more. See the :ref:`Agent Ecosystem <agents-skills>` for the
-full list, or :ref:`develop your own <developing-skills-authoring>`.
+**The Voxel51 plugin** holds only the entry points: skills that connect the
+agent and say which interface to use. The step-by-step guides for specific
+tasks, such as searching a dataset by content, or importing tabular data
+into and querying a multimodal dataset, are published by the Voxel51 platform
+itself and ship with your deployment's version. See :ref:`Platform Skills
+<using-agents-platform-skills>`. Skills for building your own plugins are
+listed in the :ref:`Agent Ecosystem <agents-skills>`, and you can
+:ref:`develop your own <developing-skills-authoring>`.
+
+.. _using-agents-platform-skills:
+
+Platform Skills
+_______________
+
+A Voxel51 deployment can publish step-by-step guides for common tasks. Your
+agent checks for one before a multi-step task, using the interface it already
+has:
+
+.. list-table::
+   :widths: 25 75
+   :header-rows: 1
+
+   * - Interface
+     - How the agent finds and reads a skill
+   * - Agent gateway
+     - The operators ``list_skills`` and ``get_skill``. They are found with
+       ``list_operators(query="skills")`` and run with ``execute_operator``,
+       so the gateway still has the five tools below.
+   * - ``v51`` CLI
+     - ``v51 skills list --q "<keywords>"``, then ``v51 skills get <name>``
+   * - Python SDK
+     - ``await client.skills.list(q="<keywords>")``, then
+       ``await client.skills.get("<name>")``
+
+Every user of a deployment sees the same skills. Listing is a ranked search,
+not the full catalog: the gateway returns at most 10 skills and no total, and
+the CLI and SDK return up to 50 (10 by default) with the total that matched,
+so an agent narrows its keywords when the list is cut. A missing skill comes
+back as an ``error`` in the gateway result and as a not-found error from the
+CLI and SDK, and the agent then carries on without a guide. Which skills exist,
+and whether a deployment publishes any, depends on its version: the skills
+commands and operators are available from the release that adds them, and an
+older deployment simply has none.
+
+Only skills that Voxel51 has reviewed are published, and only when they are
+declared in the Voxel51 agent plugin and opt in with ``mcp_enabled: true`` in
+their ``SKILL.md`` frontmatter. Operators a published skill relies on are
+checked against what the gateway serves, but a skill can still mention one that
+your account or the gateway does not have; the agent then checks the live
+operator list and skips that step. A skill is reference material for the task
+you asked for: it never changes what your account may do and never replaces
+your request or a confirmation. Skills tell the agent to confirm with you
+before it changes or deletes data, and a permission refusal is always final.
 
 .. _using-agents-tools:
 
