@@ -979,8 +979,15 @@ def _parse_config(pred_field, gt_field, method, **kwargs):
 def _to_binary_scores(y, confs, pos_label):
     scores = []
     for yi, conf in zip(y, confs):
+        if yi is None:
+            # Missing predictions are negatives with no evidence for the
+            # positive class
+            scores.append(0.0)
+            continue
+
         if conf is None:
-            conf = 0.0
+            # Predictions without confidences are treated as hard labels
+            conf = 1.0
 
         score = conf if yi == pos_label else 1.0 - conf
         scores.append(score)
