@@ -2095,6 +2095,69 @@ class DetectionsTests(unittest.TestCase):
 
         self._evaluate_open_images(dataset, kwargs)
 
+    def _make_tied_confidence_dataset(self):
+        dataset = fo.Dataset()
+
+        # Each image has one TP and one FP with the same confidence, and the
+        # FP comes first
+        samples = []
+        for i in range(4):
+            samples.append(
+                fo.Sample(
+                    filepath="image%d.jpg" % i,
+                    ground_truth=fo.Detections(
+                        detections=[
+                            fo.Detection(
+                                label="cat",
+                                bounding_box=[0.1, 0.1, 0.2, 0.2],
+                            )
+                        ]
+                    ),
+                    predictions=fo.Detections(
+                        detections=[
+                            fo.Detection(
+                                label="cat",
+                                bounding_box=[0.6, 0.6, 0.2, 0.2],
+                                confidence=1.0,
+                            ),
+                            fo.Detection(
+                                label="cat",
+                                bounding_box=[0.1, 0.1, 0.2, 0.2],
+                                confidence=1.0,
+                            ),
+                        ]
+                    ),
+                )
+            )
+
+        dataset.add_samples(samples)
+
+        return dataset
+
+    @drop_datasets
+    def test_evaluate_detections_tied_confidences(self):
+        dataset = self._make_tied_confidence_dataset()
+
+        # Ties in confidence must not be broken in favor of true positives.
+        # The predictions alternate FP, TP, FP, TP, ... so precision is 0.5
+        # at every recall level, which matches pycocotools
+        results = dataset.evaluate_detections(
+            "predictions",
+            gt_field="ground_truth",
+            eval_key="eval",
+            method="coco",
+            compute_mAP=True,
+        )
+        self.assertAlmostEqual(results.mAP(), 0.5)
+
+        results = dataset.evaluate_detections(
+            "predictions",
+            gt_field="ground_truth",
+            eval_key="eval_oi",
+            method="open-images",
+        )
+        self.assertAlmostEqual(results.mAP(), 0.5)
+
     @drop_datasets
     def test_load_evaluation_view_select_fields(self):
         dataset = self._make_detections_dataset()

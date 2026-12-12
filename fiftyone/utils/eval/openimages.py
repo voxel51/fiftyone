@@ -752,15 +752,14 @@ def _compute_pr_curves(matches, classes=None):
 
         if c not in class_matches:
             class_matches[c] = {
-                "tp": [],
-                "fp": [],
+                "preds": [],
                 "num_gt": 0,
             }
 
-        if m[0] == m[1]:
-            class_matches[c]["tp"].append(m)
-        elif m[1]:
-            class_matches[c]["fp"].append(m)
+        # Predictions are kept in the order they were matched so that ties in
+        # confidence are not broken by TP/FP status
+        if m[1] is not None:
+            class_matches[c]["preds"].append(m)
 
         if m[0] and m[4] not in counted_gts:
             class_matches[c]["num_gt"] += 1
@@ -775,16 +774,15 @@ def _compute_pr_curves(matches, classes=None):
     recall = {}
     thresholds = {}
     for c in class_matches.keys():
-        tp = class_matches[c]["tp"]
-        fp = class_matches[c]["fp"]
+        preds = class_matches[c]["preds"]
         num_gt = class_matches[c]["num_gt"]
         if num_gt == 0:
             continue
 
-        tp_fp = np.array([1] * len(tp) + [0] * len(fp))
-        confs = np.array([p[3] for p in tp] + [p[3] for p in fp])
+        tp_fp = np.array([int(p[0] == p[1]) for p in preds])
+        confs = np.array([p[3] for p in preds])
 
-        inds = np.argsort(-confs)
+        inds = np.argsort(-confs, kind="mergesort")
         tp_fp = tp_fp[inds]
         confs = confs[inds]
 
