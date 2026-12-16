@@ -16,7 +16,7 @@
         "eslint": "^9.21.0",
         "eslint-plugin-playwright": "^2.2.0",
         "jimp": "^1.6.0",
-        "mongodb": "^6.14.2",
+        "mongodb": "^7.0.0",
         "protobufjs": "^7.6.4",
         "tree-kill": "^1.2.2",
         "ts-dedent": "^2.2.0",
