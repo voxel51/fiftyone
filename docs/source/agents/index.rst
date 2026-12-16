@@ -22,8 +22,10 @@ let AI assistants take real action on your data.
 
 FiftyOne agents go beyond code generation. They import datasets, run
 model inference, find duplicates, evaluate predictions, and build custom
-plugins, all from a single prompt. Browse the skills below to see what
-your agent can do out of the box, or :ref:`develop your own
+plugins, all from a single prompt. Browse the skills below for connecting your
+agent and building plugins; the step-by-step guides for working with a
+deployment are published by the platform itself (see :ref:`Platform Skills
+<using-agents-platform-skills>`). You can also :ref:`develop your own
 <agents-developing>`.
 
 
