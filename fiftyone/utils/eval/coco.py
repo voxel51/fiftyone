@@ -760,15 +760,14 @@ def _compute_pr_curves(samples, config, classes=None, progress=None):
 
                     if c not in thresh_matches[idx]:
                         thresh_matches[idx][c] = {
-                            "tp": [],
-                            "fp": [],
+                            "preds": [],
                             "num_gt": 0,
                         }
 
-                    if gt_label == pred_label:
-                        thresh_matches[idx][c]["tp"].append(match)
-                    elif pred_label:
-                        thresh_matches[idx][c]["fp"].append(match)
+                    # Predictions are kept in the order they were matched so
+                    # that ties in confidence are not broken by TP/FP status
+                    if pred_label is not None:
+                        thresh_matches[idx][c]["preds"].append(match)
 
                     if gt_label:
                         thresh_matches[idx][c]["num_gt"] += 1
@@ -794,10 +793,9 @@ def _compute_pr_curves(samples, config, classes=None, progress=None):
             if c_idx is None or num_gt == 0:
                 continue
 
-            tp = matches["tp"]
-            fp = matches["fp"]
-            tp_fp = np.array([1] * len(tp) + [0] * len(fp))
-            confs = np.array([m[3] for m in tp] + [m[3] for m in fp])
+            preds = matches["preds"]
+            tp_fp = np.array([int(m[0] == m[1]) for m in preds])
+            confs = np.array([m[3] for m in preds])
             if None in confs:
                 raise ValueError(
                     "All predicted objects must have their `confidence` "
