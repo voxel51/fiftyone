@@ -399,12 +399,8 @@ appropriate |Dataset| method.
             samples = ...
             sample_parser = foud.ImageClassificationSampleParser  # for example
 
-            # A directory in which the images will be written; If `None`, a default directory
-            # based on the dataset's `name` will be used
-            dataset_dir = ...
-
             # Add the labeled image samples to the dataset
-            dataset.add_labeled_images(samples, sample_parser, dataset_dir=dataset_dir)
+            dataset.add_labeled_images(samples, sample_parser)
 
     .. group-tab:: Unlabeled videos
 
@@ -444,12 +440,8 @@ appropriate |Dataset| method.
             samples = ...
             sample_parser = foud.VideoLabelsSampleParser  # for example
 
-            # A directory in which the videos will be written; If `None`, a default directory
-            # based on the dataset's `name` will be used
-            dataset_dir = ...
-
             # Add the labeled video samples to the dataset
-            dataset.add_labeled_videos(samples, sample_parser, dataset_dir=dataset_dir)
+            dataset.add_labeled_videos(samples, sample_parser)
 
 .. note::
 
