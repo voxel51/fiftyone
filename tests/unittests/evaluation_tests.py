@@ -718,6 +718,34 @@ class ClassificationTests(unittest.TestCase):
             [False, False, False, True, False],
         )
 
+    def test_binary_scores_missing_predictions(self):
+        # A sample with no prediction is a negative with no evidence for the
+        # positive class, so it must rank below every real positive
+        ytrue = ["dog", "dog", "cat", "cat", "cat"]
+        ypred = ["dog", "dog", "cat", "cat", None]
+        confs = [0.9, 0.8, 0.7, 0.6, None]
+
+        results = fouc.BinaryClassificationResults(
+            None, None, None, ytrue, ypred, confs, ["cat", "dog"]
+        )
+
+        np.testing.assert_allclose(results.scores, [0.9, 0.8, 0.3, 0.4, 0.0])
+        self.assertAlmostEqual(results.average_precision(), 1.0)
+
+    def test_binary_scores_missing_confidences(self):
+        # Predictions without confidences are hard labels, so a positive
+        # prediction must score above a negative one
+        ytrue = ["dog", "dog", "cat", "cat"]
+        ypred = ["dog", "dog", "cat", "cat"]
+        confs = [None, None, None, None]
+
+        results = fouc.BinaryClassificationResults(
+            None, None, None, ytrue, ypred, confs, ["cat", "dog"]
+        )
+
+        np.testing.assert_allclose(results.scores, [1.0, 1.0, 0.0, 0.0])
+        self.assertAlmostEqual(results.average_precision(), 1.0)
+
     @drop_datasets
     def test_evaluate_classifications_binary(self):
         dataset = self._make_classification_dataset()
