@@ -2074,6 +2074,110 @@ class DetectionsTests(unittest.TestCase):
 
         self.assertEqual(ious[0, 0], 0.0)
 
+    def test_compute_ious_dense_mask_iscrowd(self):
+        pred = fo.Detection(
+            label="cat",
+            bounding_box=[0.0, 0.0, 0.5, 0.5],
+            mask=np.ones((10, 10), dtype=bool),
+        )
+        gt_crowd = fo.Detection(
+            label="cat",
+            bounding_box=[0.0, 0.0, 1.0, 1.0],
+            mask=np.ones((20, 20), dtype=bool),
+            iscrowd=True,
+        )
+        gt_normal = fo.Detection(
+            label="cat",
+            bounding_box=[0.0, 0.0, 1.0, 1.0],
+            mask=np.ones((20, 20), dtype=bool),
+            iscrowd=False,
+        )
+
+        ious = foui.compute_ious(
+            [pred],
+            [gt_crowd, gt_normal],
+            iscrowd=lambda l: bool(l.get_attribute_value("iscrowd", False)),
+            use_masks=True,
+        )
+
+        self.assertAlmostEqual(ious[0, 0], 1.0)
+        self.assertAlmostEqual(ious[0, 1], 0.25)
+
+    def test_compute_ious_symmetric_sparse_no_duplicate_diagonal(self):
+        d1 = fo.Detection(label="cat", bounding_box=[0.0, 0.0, 0.5, 0.5])
+        d2 = fo.Detection(label="cat", bounding_box=[0.25, 0.0, 0.5, 0.5])
+        dets = [d1, d2]
+
+        sparse_bbox = foui.compute_ious(dets, dets, sparse=True)
+        self.assertEqual(len(sparse_bbox[d1.id]), 2)
+        self.assertEqual(len(sparse_bbox[d2.id]), 2)
+        self.assertEqual(
+            [gid for gid, _ in sparse_bbox[d1.id]].count(d1.id), 1
+        )
+        self.assertEqual(
+            [gid for gid, _ in sparse_bbox[d2.id]].count(d2.id), 1
+        )
+
+        m1 = fo.Detection(
+            label="cat",
+            bounding_box=[0.0, 0.0, 0.5, 0.5],
+            mask=np.ones((10, 10), dtype=bool),
+        )
+        masks = [m1]
+        sparse_mask = foui.compute_ious(
+            masks, masks, use_masks=True, sparse=True
+        )
+        self.assertEqual(sparse_mask[m1.id], [(m1.id, 1.0)])
+
+        s1 = fo.TemporalDetection(label="act", support=[1, 5])
+        segs = [s1]
+        sparse_seg = foui.compute_segment_ious(segs, segs, sparse=True)
+        self.assertEqual(sparse_seg[s1.id], [(s1.id, 1.0)])
+
+        kp1 = fo.Keypoint(label="pose", points=[(0.0, 0.0), (1.0, 1.0)])
+        kps = [kp1]
+        sparse_kp = foui.compute_ious(kps, kps, sparse=True)
+        self.assertEqual(len(sparse_kp[kp1.id]), 1)
+        self.assertEqual(sparse_kp[kp1.id][0][0], kp1.id)
+        self.assertAlmostEqual(sparse_kp[kp1.id][0][1], 1.0)
+
+    def test_compute_ious_degenerate_keypoints(self):
+        kp_single = fo.Keypoint(label="pose", points=[(0.5, 0.5)])
+        kp_shifted = fo.Keypoint(label="pose", points=[(0.6, 0.5)])
+        self.assertAlmostEqual(
+            foui.compute_ious([kp_single], [kp_single])[0, 0], 1.0
+        )
+        self.assertAlmostEqual(
+            foui.compute_ious([kp_shifted], [kp_single])[0, 0], 0.0
+        )
+
+        kp_collinear_gt = fo.Keypoint(
+            label="pose", points=[(0.2, 0.5), (0.8, 0.5)]
+        )
+        kp_collinear_half = fo.Keypoint(
+            label="pose", points=[(0.2, 0.5), (0.9, 0.5)]
+        )
+        self.assertAlmostEqual(
+            foui.compute_ious([kp_collinear_gt], [kp_collinear_gt])[0, 0], 1.0
+        )
+        self.assertAlmostEqual(
+            foui.compute_ious([kp_collinear_half], [kp_collinear_gt])[0, 0],
+            0.5,
+        )
+
+        kp_empty = fo.Keypoint(label="pose", points=[])
+        self.assertEqual(foui.compute_ious([kp_empty], [kp_empty])[0, 0], 0.0)
+
+        kp_nan = fo.Keypoint(
+            label="pose", points=[(float("nan"), float("nan"))]
+        )
+        self.assertEqual(foui.compute_ious([kp_nan], [kp_nan])[0, 0], 0.0)
+
+    def test_compute_segment_ious_none_preds_sparse(self):
+        gts = [fo.TemporalDetection(label="act", support=[1, 5])]
+        self.assertEqual(foui.compute_segment_ious(None, gts, sparse=True), {})
+        self.assertEqual(foui.compute_segment_ious([], gts, sparse=True), {})
+
     @drop_datasets
     def test_evaluate_detections_open_images(self):
         dataset = self._make_detections_dataset()

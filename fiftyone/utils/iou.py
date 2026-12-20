@@ -181,7 +181,7 @@ def compute_segment_ious(preds, gts, sparse=False):
     """
     if not preds or not gts:
         if sparse:
-            return {p.id: [] for p in preds}
+            return {p.id: [] for p in preds} if preds else {}
         else:
             return np.zeros((len(preds or []), len(gts or [])))
 
@@ -589,7 +589,10 @@ def _dense_iou(gt, pred, gt_crowd=False):
             )
 
     inter = np.logical_and(gt_mask_full, pred_mask_full).sum()
-    union = np.logical_or(gt_mask_full, pred_mask_full).sum()
+    if gt_crowd:
+        union = np.count_nonzero(pred_mask_full)
+    else:
+        union = np.logical_or(gt_mask_full, pred_mask_full).sum()
 
     return min(etan.safe_divide(inter, union), 1)
 
@@ -685,7 +688,7 @@ def _compute_bbox_ious(
 
             if sparse:
                 ious[pred.id].append((gt.id, iou))
-                if is_symmetric:
+                if is_symmetric and i != j:
                     ious[gt.id].append((pred.id, iou))
             else:
                 ious[i, j] = iou
@@ -741,7 +744,7 @@ def _compute_dense_mask_ious(
 
             if sparse:
                 ious[pred.id].append((gt.id, iou))
-                if is_symmetric:
+                if is_symmetric and i != j:
                     ious[gt.id].append((pred.id, iou))
             else:
                 ious[i, j] = iou
@@ -839,7 +842,7 @@ def _compute_polygon_ious(
 
                 if sparse:
                     ious[pred.id].append((gt.id, iou))
-                    if is_symmetric:
+                    if is_symmetric and i != j:
                         ious[gt.id].append((pred.id, iou))
                 else:
                     ious[i, j] = iou
@@ -873,7 +876,7 @@ def _compute_polyline_similarities(preds, gts, classwise=False, sparse=False):
 
             if sparse:
                 sims[pred.id].append((gt.id, sim))
-                if is_symmetric:
+                if is_symmetric and i != j:
                     sims[gt.id].append((pred.id, sim))
             else:
                 sims[i, j] = sim
@@ -904,6 +907,7 @@ def _compute_mask_ious(
             preds,
             gts,
             error_level,
+            iscrowd=iscrowd,
             classwise=classwise,
             sparse=sparse,
         )
@@ -968,7 +972,7 @@ def _compute_segment_ious(preds, gts, sparse=False):
 
             if sparse:
                 ious[pred.id].append((gt.id, iou))
-                if is_symmetric:
+                if is_symmetric and i != j:
                     ious[gt.id].append((pred.id, iou))
             else:
                 ious[i, j] = iou
@@ -1006,7 +1010,7 @@ def _compute_keypoint_similarities(
 
             if sparse:
                 sims[pred.id].append((gt.id, sim))
-                if is_symmetric:
+                if is_symmetric and i != j:
                     sims[gt.id].append((pred.id, sim))
             else:
                 sims[i, j] = sim
@@ -1027,8 +1031,17 @@ def _compute_object_keypoint_similarity(gtp, predp, keypoint_sigmas=None):
                 "`keypoint_sigmas` (%d)" % (len(gtp), len(keypoint_sigmas))
             )
 
+    if gtp.size == 0 or gtp.ndim != 2:
+        return 0.0
+
+    valid_gtp = gtp[np.isfinite(gtp).all(axis=1)]
+    if len(valid_gtp) == 0:
+        return 0.0
+
     # Use extent of GT points as proxy for box area
-    scale = np.sqrt(np.prod(np.nanmax(gtp, axis=0) - np.nanmin(gtp, axis=0)))
+    scale = np.sqrt(
+        np.prod(np.max(valid_gtp, axis=0) - np.min(valid_gtp, axis=0))
+    )
     scale = np.maximum(0.0, np.minimum(scale, 1.0))
 
     # If GT points are None/nan/inf: skip
@@ -1062,7 +1075,14 @@ def _compute_object_keypoint_similarity(gtp, predp, keypoint_sigmas=None):
 
     # Object keypoint similarity
     # https://cocodataset.org/#keypoints-eval
-    return np.sum(np.exp(-(dists**2) / (2 * ((scale * sigmas) ** 2)))) / n
+    denom = 2 * ((scale * sigmas) ** 2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scores = np.where(
+            denom > 0,
+            np.exp(-(dists**2) / denom),
+            np.where(dists == 0, 1.0, 0.0),
+        )
+    return float(np.sum(scores) / n)
 
 
 def _float_to_pixel(gt_bb, img_w, img_h):
