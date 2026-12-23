@@ -697,7 +697,7 @@ class CountValues(Aggregation):
         _asc=True,
         _include=None,
         _search="",
-        _selected=[],
+        _selected=None,
     ):
         super().__init__(field_or_expr, expr=expr, safe=safe)
         self._first = _first
@@ -705,7 +705,7 @@ class CountValues(Aggregation):
         self._asc = _asc
         self._include = _include
         self._search = _search
-        self._selected = _selected
+        self._selected = _selected if _selected is not None else []
 
         self._field_type = None
 
