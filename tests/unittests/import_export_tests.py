@@ -2068,6 +2068,58 @@ class ImageDetectionDatasetTests(ImageDatasetTests):
         )
         self.assertEqual(len(dataset), len(dataset.exists("yolo_inclusive")))
 
+    @drop_datasets
+    def test_add_yolo_labels_with_rel_dir(self):
+        dataset = fo.Dataset()
+        classes = ["button", "textbox"]
+        for folder, label in zip(("first", "second"), classes):
+            dataset.add_sample(
+                fo.Sample(
+                    filepath=self._new_image(os.path.join(folder, "frame")),
+                    truth=fo.Detections(
+                        detections=[
+                            fo.Detection(
+                                label=label, bounding_box=[0, 0, 1, 1]
+                            )
+                        ]
+                    ),
+                )
+            )
+
+        export_dir = self._new_dir()
+        dataset.export(
+            export_dir=export_dir,
+            dataset_type=fo.types.YOLOv5Dataset,
+            label_field="truth",
+            classes=classes,
+            rel_dir=self.images_dir,
+        )
+        labels_dir = os.path.join(export_dir, "labels", "val")
+        labels_map = {
+            f"{folder}/frame.jpg": os.path.join(
+                labels_dir, folder, "frame.txt"
+            )
+            for folder in ("second", "first")
+        }
+        absolute_map = {
+            os.path.normpath(os.path.join(self.images_dir, key)): path
+            for key, path in labels_map.items()
+        }
+        ordered = [absolute_map[p] for p in dataset.values("filepath")]
+        for field, source in (
+            ("from_dir", labels_dir),
+            ("from_dict", labels_map),
+            ("from_absolute", absolute_map),
+            ("from_list", ordered),
+        ):
+            fouy.add_yolo_labels(
+                dataset, field, source, classes, rel_dir=self.images_dir
+            )
+            self.assertEqual(
+                dataset.values(field + ".detections.label"),
+                dataset.values("truth.detections.label"),
+            )
+
     @skipwindows
     @drop_datasets
     def test_add_coco_labels(self):

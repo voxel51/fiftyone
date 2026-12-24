@@ -34,6 +34,7 @@ def add_yolo_labels(
     label_type="detections",
     mask_size=None,
     include_missing=False,
+    rel_dir=None,
 ):
     """Adds the given YOLO-formatted labels to the collection.
 
@@ -59,9 +60,9 @@ def add_yolo_labels(
         labels_path: the YOLO-formatted labels to load. This can be any of the
             following:
 
-            -   a dict mapping either image filenames or absolute filepaths to
-                YOLO TXT filepaths. The image filenames/filepaths should match
-                those in ``sample_collection``, in any order
+            -   a dict mapping image filenames, paths relative to ``rel_dir``,
+                or absolute image paths to YOLO TXT filepaths. The image
+                paths should match those in ``sample_collection``, in any order
             -   a list of YOLO TXT filepaths corresponding 1-1 to the samples
                 in ``sample_collection``
             -   a directory containing YOLO TXT files whose filenames (less
@@ -77,6 +78,10 @@ def add_yolo_labels(
         include_missing (False): whether to insert empty labels for any samples
             in the input collection whose ``label_field`` is ``None`` after
             import
+        rel_dir (None): an optional image directory to strip from sample
+            filepaths when matching a directory of labels or a dict with
+            relative image paths. Use the same ``rel_dir`` as the YOLO exporter
+            to match labels in nested directories
     """
     need_frame_size = label_type == "instances" and mask_size is None
 
@@ -126,7 +131,9 @@ def add_yolo_labels(
         if os.path.isabs(next(iter(txt_map.keys()))):
             match_type = "filepath"
         else:
-            match_type = "basename"
+            match_type = "filename"
+            if rel_dir is not None:
+                txt_map = {fos.normpath(k): v for k, v in txt_map.items()}
     else:
         raise ValueError("Unsupported `labels_path` provided")
 
@@ -135,18 +142,18 @@ def add_yolo_labels(
 
     filepaths, ids = sample_collection.values(["filepath", "id"])
 
-    if match_type == "uuid":
-        # Match basename, no extension
-        id_map = {
-            os.path.splitext(os.path.basename(k))[0]: v
-            for k, v in zip(filepaths, ids)
-        }
-    elif match_type == "basename":
-        # Match basename
-        id_map = {os.path.basename(k): v for k, v in zip(filepaths, ids)}
+    if match_type == "filepath":
+        filenames = filepaths
+    elif rel_dir is None:
+        filenames = map(os.path.basename, filepaths)
     else:
-        # Match entire filepath
-        id_map = {k: v for k, v in zip(filepaths, ids)}
+        rel_dir = fos.normalize_path(rel_dir)
+        filenames = (fou.safe_relpath(f, rel_dir) for f in filepaths)
+
+    if match_type == "uuid":
+        filenames = (os.path.splitext(f)[0] for f in filenames)
+
+    id_map = dict(zip(filenames, ids))
 
     matched_ids = []
     matched_paths = []
