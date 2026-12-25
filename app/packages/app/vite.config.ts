@@ -65,6 +65,9 @@ async function loadConfig() {
     assetsInclude: ["**/*.onnx"],
     define: {
       "import.meta.env.ORT_WASM_PATH": JSON.stringify("/assets/"),
+      // Monaco's CDN loader sets a global AMD `define`. Bundled UMD modules that
+      // load after it would register there and leave their exports empty
+      "define.amd": "undefined",
     },
     optimizeDeps: {
       exclude: ["onnxruntime-web"],
