@@ -151,8 +151,59 @@ class TestObject3DMatrixUpdates(unittest.TestCase):
             np.array([2, 3, 4]),
         )
 
+    def test_matrix_rejects_zero_scale(self):
+        original = self.obj.local_transform_matrix.copy()
+        matrix = np.eye(4)
+        matrix[0, 0] = 0
+        matrix[0, 3] = 5
+        with self.assertRaisesRegex(ValueError, "zero scale"):
+            self.obj.local_transform_matrix = matrix
+
+        np.testing.assert_array_equal(
+            self.obj.local_transform_matrix, original
+        )
+        np.testing.assert_array_equal(self.obj.position.to_arr(), [0, 0, 0])
+
 
 class TestObject3DSerialization(unittest.TestCase):
+    def test_rotated_nonuniform_scale_round_trip(self):
+        # Scale by (2, 3, 4) in local space, then rotate 90 degrees about Z.
+        matrix = np.array(
+            [
+                [0, -3, 0, 10],
+                [2, 0, 0, 20],
+                [0, 0, 4, 30],
+                [0, 0, 0, 1],
+            ]
+        )
+        obj = Object3D("TestObject")
+        obj.local_transform_matrix = matrix.copy()
+
+        # Reading the matrix back directly would only check the cached input.
+        restored = Object3D._from_dict(obj.as_dict())
+        np.testing.assert_allclose(
+            restored.local_transform_matrix, matrix, atol=1e-12
+        )
+        np.testing.assert_allclose(restored.scale.to_arr(), [2, 3, 4])
+
+    def test_float16_scale_round_trip(self):
+        # Directly squaring these components in float16 loses the scale.
+        for sx in (0.0001, 300):
+            with self.subTest(sx=sx):
+                source = Object3D("source", scale=(sx, 2, 3))
+                source.rotation = Euler(0, 0, 45, degrees=True)
+                matrix = source.local_transform_matrix.astype(np.float16)
+                obj = Object3D("target")
+                obj.local_transform_matrix = matrix
+
+                restored = Object3D._from_dict(obj.as_dict())
+                np.testing.assert_allclose(
+                    restored.local_transform_matrix,
+                    matrix,
+                    rtol=1e-3,
+                    atol=1e-12,
+                )
+
     def testas_dict(self):
         obj = Object3D(name="TestObject", visible=True)
         obj.position = Vector3(1.0, 2.0, 3.0)

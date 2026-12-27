@@ -154,35 +154,29 @@ class Object3D(object):
 
         Setting this property also decomposes the matrix into
         its constituent position, quaternion, and scale components.
-        However, decomposition of matrices with skew / shear components
-        (non-uniform scaling) might have unexpected results.
+        Decomposition assumes positive, possibly non-uniform scale along
+        the local axes and no shear. A zero scale raises ValueError.
         """
         return self._local_transform_matrix
 
     @local_transform_matrix.setter
     def local_transform_matrix(self, value: np.ndarray):
-        if isinstance(value, np.ndarray) and value.shape == (4, 4):
-            self._local_transform_matrix = value
-        else:
+        if not isinstance(value, np.ndarray) or value.shape != (4, 4):
             raise ValueError(
                 "local_transform_matrix must be a 4x4 numpy array"
             )
 
-        # decompose and set position, quaternion, and scale
-        # extract position
+        # In T @ R @ S, each column is a scaled local axis. Accumulate
+        # in float to avoid squaring small or large low-precision values.
+        linear = value[:3, :3]
+        scale = np.hypot.reduce(linear, axis=0, dtype=float)
+        if np.any(scale == 0):
+            raise ValueError("Cannot decompose a transform with zero scale")
+
+        r = Rotation.from_matrix(linear / scale)
+        self._local_transform_matrix = value
         self._position = Vector3(*value[:3, 3])
-
-        # extract scale
-        self._scale = Vector3(
-            np.linalg.norm(value[0, :3]),
-            np.linalg.norm(value[1, :3]),
-            np.linalg.norm(value[2, :3]),
-        )
-
-        # extract rotation
-        norm_matrix = value[:3, :3] / self._scale.to_arr()
-
-        r = Rotation.from_matrix(norm_matrix)
+        self._scale = Vector3(*scale)
         self._quaternion = Quaternion(*r.as_quat())
         self._rotation = Euler(*r.as_euler("XYZ", degrees=False))
 
