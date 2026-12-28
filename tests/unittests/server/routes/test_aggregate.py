@@ -141,3 +141,17 @@ async def test_aggregate_values_id_with_extended_and_slice(grouped_dataset):
     )
 
     assert set(extended_result["aggregate"][0]) == set(subset_ids)
+
+    limited_right = right_view.limit(1)
+    limited_result = await _post_aggregate(
+        {
+            "dataset": grouped_dataset.name,
+            "slice": "right",
+            "view": limited_right._serialize(),
+            "aggregations": [_VALUES_ID_AGG],
+        }
+    )
+
+    assert set(limited_result["aggregate"][0]) == set(
+        limited_right.values("id")
+    )

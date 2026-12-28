@@ -5,7 +5,7 @@ import type { State } from "@fiftyone/state";
 import * as fos from "@fiftyone/state";
 import { getFetchFunction } from "@fiftyone/utilities";
 import type { MutableRefObject } from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RecoilValueReadOnly } from "recoil";
 import { useRecoilCallback, useRecoilValue } from "recoil";
 import { toLabelMap } from "./utils";
@@ -78,19 +78,23 @@ type AggregateResponse = {
 
 /**
  * Fetch all sample IDs in the current view (respecting stages, filters,
- * extended stages, and active group slice) and select them.
+ * extended stages, active group slice, and selection scope boundary) and
+ * select them.
  */
 export const useSelectAllSamples = (close?: () => void) => {
   const [loading, setLoading] = useState(false);
+  const requestIdRef = useRef(0);
+  const notify = fos.useNotification();
 
   const selectAll = useRecoilCallback(
     ({ snapshot, set }) =>
-      async () => {
+      async (): Promise<string[] | null> => {
+        const requestId = ++requestIdRef.current;
         setLoading(true);
         try {
           const dataset = await snapshot.getPromise(fos.datasetName);
           if (!dataset) {
-            return;
+            return null;
           }
 
           const view = await snapshot.getPromise(fos.view);
@@ -100,11 +104,21 @@ export const useSelectAllSamples = (close?: () => void) => {
           const slice = isGroup
             ? await snapshot.getPromise(fos.groupSlice)
             : undefined;
+          const boundary = await snapshot.getPromise(fos.selectionScopeBoundary);
+          const scopedFilters = fos.withSelectionScope(filters ?? null, boundary);
+          const initialSelection = await snapshot.getPromise(fos.selectedSamples);
+          const scopeKey = JSON.stringify({
+            dataset,
+            view,
+            filters: scopedFilters,
+            extended,
+            slice,
+          });
 
           const response = (await getFetchFunction()("POST", "/aggregate", {
             dataset,
             view,
-            filters,
+            filters: scopedFilters,
             extended,
             slice,
             aggregations: [
@@ -115,23 +129,81 @@ export const useSelectAllSamples = (close?: () => void) => {
             ],
           })) as AggregateResponse;
 
+          if (requestIdRef.current !== requestId) {
+            return null;
+          }
+
+          const [
+            curDataset,
+            curView,
+            curFilters,
+            curExtended,
+            curIsGroup,
+            curGroupSlice,
+            curBoundary,
+            curSelection,
+          ] = await Promise.all([
+            snapshot.getPromise(fos.datasetName),
+            snapshot.getPromise(fos.view),
+            snapshot.getPromise(fos.filters),
+            snapshot.getPromise(fos.extendedStages),
+            snapshot.getPromise(fos.isGroup),
+            snapshot.getPromise(fos.groupSlice),
+            snapshot.getPromise(fos.selectionScopeBoundary),
+            snapshot.getPromise(fos.selectedSamples),
+          ]);
+          const curSlice = curIsGroup ? curGroupSlice : undefined;
+          const curScopedFilters = fos.withSelectionScope(
+            curFilters ?? null,
+            curBoundary,
+          );
+          const curScopeKey = JSON.stringify({
+            dataset: curDataset,
+            view: curView,
+            filters: curScopedFilters,
+            extended: curExtended,
+            slice: curSlice,
+          });
+
+          if (
+            curScopeKey !== scopeKey ||
+            curSelection !== initialSelection
+          ) {
+            return null;
+          }
+
           const rawIds = response?.aggregate?.[0];
+          const ids = Array.isArray(rawIds)
+            ? rawIds.filter((id): id is string => typeof id === "string")
+            : [];
           if (Array.isArray(rawIds)) {
             const next = new Map<string, fos.SelectionType>();
-            for (const id of rawIds) {
-              if (typeof id === "string") {
-                next.set(id, "default");
-              }
+            for (const id of ids) {
+              next.set(id, "default");
             }
             set(fos.selectedSamples, next);
           }
 
           close?.();
+          return ids;
+        } catch (error) {
+          if (requestIdRef.current === requestId) {
+            notify({
+              msg:
+                error instanceof Error && error.message
+                  ? `Failed to select all samples: ${error.message}`
+                  : "Failed to select all samples",
+              variant: "error",
+            });
+          }
+          return null;
         } finally {
-          setLoading(false);
+          if (requestIdRef.current === requestId) {
+            setLoading(false);
+          }
         }
       },
-    [close],
+    [close, notify],
   );
 
   return { selectAll, loading };

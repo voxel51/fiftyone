@@ -6,12 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockFetch,
+  mockNotify,
   mockSetSelected,
   mockUseRecoilValue,
   mockUseRecoilValueLoadable,
   snapshotValues,
 } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
+  mockNotify: vi.fn(),
   mockSetSelected: vi.fn(),
   mockUseRecoilValue: vi.fn(),
   mockUseRecoilValueLoadable: vi.fn(),
@@ -24,27 +26,36 @@ vi.mock("@fiftyone/components", async (importOriginal) => {
     ...actual,
     PillButton: ({
       onClick,
+      onKeyDown,
+      tabIndex,
+      role,
       title,
       highlight,
       icon,
       ...rest
     }: {
       onClick?: () => void;
+      onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void;
+      tabIndex?: number;
+      role?: string;
       title?: string;
       highlight?: boolean;
       icon?: React.ReactNode;
       [key: string]: unknown;
     }) => (
-      <button
-        type="button"
+      <div
+        role={role}
+        tabIndex={tabIndex}
         onClick={onClick}
+        onKeyDown={onKeyDown}
         title={title}
+        aria-label={title}
         data-highlight={String(Boolean(highlight))}
         data-cy={rest["data-cy"] as string | undefined}
       >
         {icon}
         {title}
-      </button>
+      </div>
     ),
   };
 });
@@ -78,6 +89,7 @@ vi.mock("@fiftyone/state", async (importOriginal) => {
     extendedStages: { key: "extendedStages" },
     isGroup: { key: "isGroup" },
     groupSlice: { key: "groupSlice" },
+    selectionScopeBoundary: { key: "selectionScopeBoundary" },
     selectedSamples: { key: "selectedSamples" },
     elementNames: { key: "elementNames" },
     count: (params: unknown) => ({ key: "count", params }),
@@ -85,7 +97,15 @@ vi.mock("@fiftyone/state", async (importOriginal) => {
   return {
     ...actual,
     ...atoms,
+    useNotification: () => mockNotify,
     useSetSelected: () => mockSetSelected,
+    withSelectionScope: (
+      filters: Record<string, unknown> | null,
+      scope: { subsetId?: string; provider?: unknown } | null,
+    ) =>
+      scope && (scope.subsetId || scope.provider)
+        ? { ...(filters ?? {}), _selection_scope: scope }
+        : filters,
   };
 });
 
@@ -133,11 +153,23 @@ describe("Grid SelectAll action", () => {
     snapshotValues.set(fos.extendedStages, {});
     snapshotValues.set(fos.isGroup, false);
     snapshotValues.set(fos.groupSlice, undefined);
+    snapshotValues.set(fos.selectionScopeBoundary, null);
+    const initialSelection = new Map();
+    snapshotValues.set(fos.selectedSamples, initialSelection);
 
     mockUseRecoilValue.mockImplementation((atom: unknown) => {
-      if (atom === fos.selectedSamples) return new Map();
+      if (atom === fos.selectedSamples) return initialSelection;
       if (atom === fos.elementNames)
         return { singular: "sample", plural: "samples" };
+      if (atom === fos.datasetName) return snapshotValues.get(fos.datasetName);
+      if (atom === fos.view) return snapshotValues.get(fos.view);
+      if (atom === fos.filters) return snapshotValues.get(fos.filters);
+      if (atom === fos.extendedStages)
+        return snapshotValues.get(fos.extendedStages);
+      if (atom === fos.isGroup) return snapshotValues.get(fos.isGroup);
+      if (atom === fos.groupSlice) return snapshotValues.get(fos.groupSlice);
+      if (atom === fos.selectionScopeBoundary)
+        return snapshotValues.get(fos.selectionScopeBoundary);
       return undefined;
     });
     mockUseRecoilValueLoadable.mockReturnValue({
@@ -192,21 +224,45 @@ describe("Grid SelectAll action", () => {
     });
   });
 
-  it("deselects all samples when all samples in view are already selected", () => {
+  it("deselects all samples when all samples in view are already selected", async () => {
+    mockFetch.mockResolvedValueOnce({
+      aggregate: [["id-1", "id-2", "id-3"]],
+    });
+
+    const { rerender } = render(
+      <RecoilRoot>
+        <SelectAll />
+      </RecoilRoot>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select all samples in view" }),
+    );
+    await waitFor(() => expect(mockSetSelected).toHaveBeenCalledTimes(1));
+
+    const populated = new Map([
+      ["id-1", "default"],
+      ["id-2", "default"],
+      ["id-3", "default"],
+    ]);
+    snapshotValues.set(fos.selectedSamples, populated);
     mockUseRecoilValue.mockImplementation((atom: unknown) => {
-      if (atom === fos.selectedSamples) {
-        return new Map([
-          ["id-1", "default"],
-          ["id-2", "default"],
-          ["id-3", "default"],
-        ]);
-      }
+      if (atom === fos.selectedSamples) return populated;
       if (atom === fos.elementNames)
         return { singular: "sample", plural: "samples" };
+      if (atom === fos.datasetName) return snapshotValues.get(fos.datasetName);
+      if (atom === fos.view) return snapshotValues.get(fos.view);
+      if (atom === fos.filters) return snapshotValues.get(fos.filters);
+      if (atom === fos.extendedStages)
+        return snapshotValues.get(fos.extendedStages);
+      if (atom === fos.isGroup) return snapshotValues.get(fos.isGroup);
+      if (atom === fos.groupSlice) return snapshotValues.get(fos.groupSlice);
+      if (atom === fos.selectionScopeBoundary)
+        return snapshotValues.get(fos.selectionScopeBoundary);
       return undefined;
     });
 
-    render(
+    rerender(
       <RecoilRoot>
         <SelectAll />
       </RecoilRoot>,
@@ -216,8 +272,98 @@ describe("Grid SelectAll action", () => {
     expect(btn.getAttribute("data-highlight")).toBe("true");
     fireEvent.click(btn);
 
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(mockSetSelected).toHaveBeenCalledWith(new Map());
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockSetSelected).toHaveBeenLastCalledWith(new Map());
+
+    // Switching to another 3-sample view must not falsely show Deselect all
+    snapshotValues.set(fos.view, [
+      { _cls: "fiftyone.core.stages.Limit", kwargs: [["limit", 5]] },
+    ]);
+    rerender(
+      <RecoilRoot>
+        <SelectAll />
+      </RecoilRoot>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Select all samples in view" }),
+    ).toBeTruthy();
+  });
+
+  it("includes _selection_scope and supports keyboard activation", async () => {
+    snapshotValues.set(fos.selectionScopeBoundary, { subsetId: "subset-1" });
+    mockFetch.mockResolvedValueOnce({ aggregate: [["id-1"]] });
+
+    render(
+      <RecoilRoot>
+        <SelectAll />
+      </RecoilRoot>,
+    );
+
+    const btn = screen.getByRole("button", {
+      name: "Select all samples in view",
+    });
+    fireEvent.keyDown(btn, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledWith(
+        "POST",
+        "/aggregate",
+        expect.objectContaining({
+          filters: {
+            tags: { values: ["cat"], exclude: false },
+            _selection_scope: { subsetId: "subset-1" },
+          },
+        }),
+      );
+    });
+  });
+
+  it("discards stale responses when filters change mid-flight", async () => {
+    let resolveFetch!: (value: unknown) => void;
+    mockFetch.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+    );
+
+    render(
+      <RecoilRoot>
+        <SelectAll />
+      </RecoilRoot>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select all samples in view" }),
+    );
+    snapshotValues.set(fos.filters, {
+      tags: { values: ["dog"], exclude: false },
+    });
+    resolveFetch({ aggregate: [["stale-1"]] });
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect(mockSetSelected).not.toHaveBeenCalled();
+  });
+
+  it("reports select-all request failures via notification", async () => {
+    mockFetch.mockRejectedValueOnce(new Error("Network down"));
+
+    render(
+      <RecoilRoot>
+        <SelectAll />
+      </RecoilRoot>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select all samples in view" }),
+    );
+
+    await waitFor(() => {
+      expect(mockNotify).toHaveBeenCalledWith({
+        msg: "Failed to select all samples: Network down",
+        variant: "error",
+      });
+    });
+    expect(mockSetSelected).not.toHaveBeenCalled();
   });
 
   it("does nothing when the current view is empty", () => {
