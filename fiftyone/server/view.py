@@ -518,6 +518,9 @@ def handle_group_filter(
                     ),
                     validate=False,
                 )
+    elif stages:
+        for stage in stages:
+            view = view._add_view_stage(stage, validate=False)
 
     if not group_by and filter.slices:
         # use 'match' to select requested slices, and avoid media type
