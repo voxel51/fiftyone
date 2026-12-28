@@ -599,7 +599,7 @@ def _parse_bdd_polylines(d, frame_size, extra_attrs):
         if "types" in poly2d:
             _attributes["types"] = poly2d["types"]
 
-        _attributes = _filter_attributes(attributes, extra_attrs)
+        _attributes = _filter_attributes(_attributes, extra_attrs)
 
         polylines.append(
             fol.Polyline(
@@ -715,6 +715,7 @@ def _polyline_to_bdd(polyline, frame_size, extra_attrs):
     types = polyline.get_attribute_value("types", None)
 
     attributes = _get_attributes(polyline, extra_attrs)
+    attributes.pop("types", None)  # stored in `poly2d`
 
     poly2d = []
     for points in polyline.points:
