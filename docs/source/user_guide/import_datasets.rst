@@ -2319,6 +2319,7 @@ to an object in the image of the same name, in one of the following formats:
 
     # Instance segmentations or polygons
     <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+    <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
 where `<target>` is the zero-based integer index of the object class label from
 `obj.names`, all coordinates are expressed as relative values in
@@ -2599,6 +2600,7 @@ to an object in the image of the same name, in one of the following formats:
 
     # Instance segmentations or polygons
     <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+    <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
 where `<target>` is the zero-based integer index of the object class label from
 `names`, all coordinates are expressed as relative values in `[0, 1] x [0, 1]`,
