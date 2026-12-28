@@ -207,7 +207,7 @@ def add_coco_labels(
     elif not categories:
         classes_map = {}
     elif isinstance(categories[0], dict):
-        classes_map = {c["id"]: c["name"] for c in categories}
+        classes_map, _ = parse_coco_categories(categories)
     else:
         classes_map = {i: label for i, label in enumerate(categories, 1)}
 
@@ -1490,7 +1490,7 @@ def parse_coco_categories(categories):
     classes_map = {
         c["id"]: c["name"] if "name" in c else str(c["id"]) for c in categories
     }
-    supercategory_map = {c["name"]: c for c in categories}
+    supercategory_map = {classes_map[c["id"]]: c for c in categories}
 
     return classes_map, supercategory_map
 
