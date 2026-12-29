@@ -46,10 +46,15 @@ def add_yolo_labels(
 
         # Instance segmentations or polygons
         <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+        <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
     where ``target`` is the zero-based integer index of the object class label
     from ``classes`` and the bounding box coordinates are expressed as relative
     coordinates in ``[0, 1] x [0, 1]``.
+
+    The polygon confidence format is for prediction rows without track IDs.
+    Tracking exports are not supported: a trailing track ID without confidence
+    is indistinguishable from a confidence score.
 
     Args:
         sample_collection: a
@@ -1184,10 +1189,15 @@ def load_yolo_annotations(
 
         # Instance segmentations or polygons
         <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+        <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
     where ``target`` is the zero-based integer index of the object class label
     from ``classes`` and all coordinates are expressed as relative values in
     ``[0, 1] x [0, 1]``.
+
+    The polygon confidence format is for prediction rows without track IDs.
+    Tracking exports are not supported: a trailing track ID without confidence
+    is indistinguishable from a confidence score.
 
     Args:
         txt_path: the path to the annotations TXT file
@@ -1295,6 +1305,10 @@ def _parse_yolo_row(row, classes, label_type, mask_size=None, frame_size=None):
 
     if len(row_vals) >= 7:
         points = list(map(float, row_vals[1:]))
+        if len(points) % 2 == 1:
+            # Prediction rows without track IDs can end in a confidence.
+            confidence = points.pop()
+
         points = np.reshape(points, (-1, 2))
         if label_type == "polylines":
             points = points.tolist()

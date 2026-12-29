@@ -2319,10 +2319,15 @@ to an object in the image of the same name, in one of the following formats:
 
     # Instance segmentations or polygons
     <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+    <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
 where `<target>` is the zero-based integer index of the object class label from
 `obj.names`, all coordinates are expressed as relative values in
 `[0, 1] x [0, 1]`, and `<confidence>` is an optional confidence in `[0, 1]`.
+
+The polygon confidence format is for prediction rows without track IDs. Tracking
+exports are not supported: a trailing track ID without confidence is
+indistinguishable from a confidence score.
 
 Unlabeled images have no corresponding TXT file in `data/`.
 
@@ -2599,10 +2604,15 @@ to an object in the image of the same name, in one of the following formats:
 
     # Instance segmentations or polygons
     <target> <x1> <y1> <x2> <y2> <x3> <y3> ...
+    <target> <x1> <y1> <x2> <y2> <x3> <y3> ... <confidence>
 
 where `<target>` is the zero-based integer index of the object class label from
 `names`, all coordinates are expressed as relative values in `[0, 1] x [0, 1]`,
 and `<confidence>` is an optional confidence in `[0, 1]`.
+
+The polygon confidence format is for prediction rows without track IDs. Tracking
+exports are not supported: a trailing track ID without confidence is
+indistinguishable from a confidence score.
 
 Unlabeled images have no corresponding TXT file in `labels/`. The label file
 path for each image is obtained by replacing `images/` with `labels/` in the
