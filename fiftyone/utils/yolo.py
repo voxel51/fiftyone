@@ -52,6 +52,10 @@ def add_yolo_labels(
     from ``classes`` and the bounding box coordinates are expressed as relative
     coordinates in ``[0, 1] x [0, 1]``.
 
+    The polygon confidence format is for prediction rows without track IDs.
+    Tracking exports are not supported: a trailing track ID without confidence
+    is indistinguishable from a confidence score.
+
     Args:
         sample_collection: a
             :class:`fiftyone.core.collections.SampleCollection`
@@ -1191,6 +1195,10 @@ def load_yolo_annotations(
     from ``classes`` and all coordinates are expressed as relative values in
     ``[0, 1] x [0, 1]``.
 
+    The polygon confidence format is for prediction rows without track IDs.
+    Tracking exports are not supported: a trailing track ID without confidence
+    is indistinguishable from a confidence score.
+
     Args:
         txt_path: the path to the annotations TXT file
         classes: the list of class label strings
@@ -1298,7 +1306,7 @@ def _parse_yolo_row(row, classes, label_type, mask_size=None, frame_size=None):
     if len(row_vals) >= 7:
         points = list(map(float, row_vals[1:]))
         if len(points) % 2 == 1:
-            # Coordinates come in pairs, so an extra value is a confidence
+            # Prediction rows without track IDs can end in a confidence.
             confidence = points.pop()
 
         points = np.reshape(points, (-1, 2))
