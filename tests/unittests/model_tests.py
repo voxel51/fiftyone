@@ -9,14 +9,18 @@ FiftyOne model inference unit tests.
 import os
 import random
 import string
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
+import torch
 
 import eta.core.utils as etau
 import eta.core.video as etav
 
 import fiftyone as fo
+import fiftyone.utils.clip.model as focm
+import fiftyone.utils.clip.zoo as focz
 import fiftyone.utils.image as foui
 
 from decorators import drop_datasets
@@ -168,6 +172,43 @@ class ImageModelTests(ImageDatasetTests):
     def test_image_model_batch(self):
         model = MockBatchImageModel()
         self._test_model(model, batch_size=2)
+
+
+class CLIPModelTests(unittest.TestCase):
+    def test_load_torchscript_weights(self):
+        clip = focm.CLIP(
+            embed_dim=8,
+            image_resolution=16,
+            vision_layers=1,
+            vision_width=64,
+            vision_patch_size=8,
+            context_length=4,
+            vocab_size=10,
+            transformer_width=64,
+            transformer_heads=1,
+            transformer_layers=1,
+        ).eval()
+        image = torch.zeros(1, 3, 16, 16)
+        text = torch.tensor([[1, 2, 9, 0]])
+
+        # The public `torch.jit` aliases do not exist in PyTorch 2.16+
+        archive = torch.jit._trace.trace(clip, (image, text))
+
+        with etau.TempDir() as tmp_dir:
+            model_path = os.path.join(tmp_dir, "clip.pt")
+            torch.jit._serialization.save(archive, model_path)
+
+            model = focz.TorchCLIPModel._load_model(
+                SimpleNamespace(device="cpu"),
+                SimpleNamespace(model_path=model_path),
+            )
+
+        with torch.no_grad():
+            expected = clip.encode_text(text)
+            actual = model.encode_text(text)
+
+        self.assertEqual(actual.dtype, torch.float32)
+        np.testing.assert_allclose(actual, expected, atol=1e-2)
 
 
 class VideoDatasetTests(unittest.TestCase):

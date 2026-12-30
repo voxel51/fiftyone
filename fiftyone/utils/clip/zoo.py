@@ -115,8 +115,12 @@ class TorchCLIPModel(fout.TorchImageModel, fom.PromptMixin):
         config.download_tokenizer_if_necessary()
 
     def _load_model(self, config):
+        # The weights are a TorchScript archive. PyTorch 2.16 removed the public
+        # `torch.jit.load()` alias of this function
         with open(config.model_path, "rb") as f:
-            model = torch.jit.load(f, map_location=self.device).eval()
+            model = torch.jit._serialization.load(
+                f, map_location=self.device
+            ).eval()
 
         return build_model(model.state_dict()).to(self.device).float()
 
