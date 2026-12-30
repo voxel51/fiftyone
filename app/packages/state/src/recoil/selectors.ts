@@ -26,7 +26,17 @@ import {
 import type { GetRecoilValue } from "recoil";
 import type { SelectionType } from "./types";
 import { State } from "./types";
-import { isPatchesView } from "./view";
+import { isPatchesView, SORT_VIEW_STAGE, view } from "./view";
+
+const SORT_BY_SIMILARITY = "fiftyone.core.stages.SortBySimilarity";
+const SORT_BY_STAGE = "fiftyone.core.stages.SortBy";
+
+/** Stable grid order when neither the view nor the sort dropdown sets one. */
+const STABLE_DEFAULT_SORT_BY = {
+  field_or_expr: "id",
+  reverse: false,
+  create_index: false,
+};
 
 export const datasetName = graphQLSyncFragmentAtom<
   datasetFragment$key,
@@ -571,13 +581,21 @@ const withSimilarityOrSort = (
   const rest: object = { ...exclusion };
 
   if (similarity) {
-    rest["fiftyone.core.stages.SortBySimilarity"] = similarity;
+    rest[SORT_BY_SIMILARITY] = similarity;
   } else if (sorted && sort) {
-    rest["fiftyone.core.stages.SortBy"] = {
+    rest[SORT_BY_STAGE] = {
       field_or_expr: sort.field,
       reverse: sort.descending,
       create_index: false,
     };
+  } else if (sorted) {
+    const viewHasSort = get(view).some(
+      (stage) =>
+        stage._cls === SORT_VIEW_STAGE || stage._cls === SORT_BY_SIMILARITY,
+    );
+    if (!viewHasSort) {
+      rest[SORT_BY_STAGE] = STABLE_DEFAULT_SORT_BY;
+    }
   }
 
   return {

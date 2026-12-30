@@ -25,6 +25,10 @@ Voxel51 2.27.1
 App
 ^^^
 
+- Modal prev/next navigation no longer jumps to non-adjacent samples after
+  tagging when the grid has no explicit sort
+  `#8751 <https://github.com/voxel51/fiftyone/issues/8751>`_
+
 - Hovering or selecting a label lights the labels on other group slices
   that share its `fo.Instance` again, in both directions between 2D and 3D
 - Tagging the labels of selected samples in the grid tags only the labels
