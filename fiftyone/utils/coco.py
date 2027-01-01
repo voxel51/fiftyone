@@ -2261,8 +2261,8 @@ def _polyline_to_coco_segmentation(polyline, frame_size, iscrowd="iscrowd"):
     for points in polyline.points:
         polygon = []
         for x, y in points:
-            polygon.append(int(x * width))
-            polygon.append(int(y * height))
+            polygon.append(round(x * width, 10))
+            polygon.append(round(y * height, 10))
 
         polygons.append(polygon)
 
